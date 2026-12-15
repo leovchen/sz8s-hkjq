@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <script>
-window.__CDN_BOOST=1;window.__CDN_BASE='https://fastly.jsdelivr.net/gh/leovchen/sz8s-hkjq@cc978a2ff1/';window.__IMG_BASE='https://gcore.jsdelivr.net/gh/leovchen/sz8s-hkjq@cc978a2ff1/';window.__VDATA='20261215f';
+window.__CDN_BOOST=1;window.__CDN_BASE='https://fastly.jsdelivr.net/gh/leovchen/sz8s-hkjq@main/';window.__IMG_BASE='https://gcore.jsdelivr.net/gh/leovchen/sz8s-hkjq@main/';window.__VDATA='20261215g';
 window.cdnUrl=function(rel){
   if(location.protocol==="https:" && window.__CDN_BASE && /^data\//.test(rel))
     return window.__CDN_BASE+rel+(rel.indexOf("?")<0?"?v="+window.__VDATA:"");
@@ -12,9 +12,10 @@ window.cdnUrl=function(rel){
 window.imgUrl=function(u){
   if(!u)return u;
   if(/^(https?:|data:)/.test(u))return u;
-  if(location.protocol==="https:" && window.__IMG_BASE)
-    return window.__IMG_BASE+u.replace(/^\/?/,"");
-  return u;
+  /* 图片改为同源加载：jsdelivr(gcore/fastly) 在部分网络下会一直挂起（既不返回也不报错），
+     onerror 回退永远不触发，图片就永远不显示。图片总量仅 5.6MB 且已随 Pages 发布，
+     直接走同源 images/ 最稳（Pages 国内可达性也不错）。*/
+  return u.replace(/^\/?/,"");
 };
 /* 图片 CDN 失败回退同源（捕获阶段，覆盖动态插入的 img / srcset） */
 document.addEventListener("error",function(e){
@@ -708,7 +709,7 @@ footer b{color:var(--ink2)}
       </div>
     </div>
     <div class="cw">
-      <img src="https://gcore.jsdelivr.net/gh/leovchen/sz8s-hkjq@cc978a2ff1/images/pep_cover_8a.webp" onerror="this.onerror=null;this.removeAttribute('srcset');this.src='images/pep_cover_8a.webp'" srcset="https://gcore.jsdelivr.net/gh/leovchen/sz8s-hkjq@cc978a2ff1/images/pep_cover_8a.webp 248w, https://gcore.jsdelivr.net/gh/leovchen/sz8s-hkjq@cc978a2ff1/images/pep_cover_8a_2x.webp 496w" sizes="(max-width:620px) 100vw, 240px" fetchpriority="high" decoding="async" alt="封面">
+      <img src="https://gcore.jsdelivr.net/gh/leovchen/sz8s-hkjq@main/images/pep_cover_8a.webp" onerror="this.onerror=null;this.removeAttribute('srcset');this.src='images/pep_cover_8a.webp'" srcset="https://gcore.jsdelivr.net/gh/leovchen/sz8s-hkjq@main/images/pep_cover_8a.webp 248w, https://gcore.jsdelivr.net/gh/leovchen/sz8s-hkjq@main/images/pep_cover_8a_2x.webp 496w" sizes="(max-width:620px) 100vw, 240px" fetchpriority="high" decoding="async" alt="封面">
       <div class="cap"><b>人教版（2024）《生物学》八年级上册</b><span>2025 年秋启用</span></div>
     </div>
   </div>
@@ -1026,15 +1027,28 @@ function loadScript(url){
 /* 用 fetch+Function 拉取并校验数据片：断网/网关 HTML 能给出可识别错误，
    而不是让浏览器报 "Unexpected token '<'"。普通脚本仍走 <script>。 */
 async function fetchJS(url,globalName){
+  /* 先试 CDN，超时（8s）或失败则回退同源 data/；
+     jsdelivr 在部分网络下会一直挂起，不设超时会把整个首屏卡死。 */
+  async function tryOne(u, ms){
+    const ctrl=new AbortController();
+    const tm=setTimeout(()=>ctrl.abort(), ms);
+    try{
+      /* 不能用 cache:'force-cache'：那会让浏览器把同一个 URL 永远当命中，
+         即使 URL 已带新的 ?v= 版本号也不重新下载（实测 d5.js 换了内容仍是旧版）。 */
+      const r=await fetch(u,{cache:'default',signal:ctrl.signal});
+      if(!r.ok) throw new Error(r.status+' '+u);
+      const t=await r.text();
+      if(!t || /^\s*</.test(t)) throw new Error('bad payload '+u);
+      (new Function(t))();
+      return true;
+    } finally { clearTimeout(tm); }
+  }
+  const cdn=window.cdnUrl?window.cdnUrl(url):url;
   try{
-    /* 不能用 cache:'force-cache'：那会让浏览器把同一个 URL 永远当命中，
-       即使 URL 已带新的 ?v= 版本号也不重新下载（实测 d5.js 换了内容仍是旧版）。
-       'default' 尊重 HTTP 缓存语义，CDN 返回新内容；?v= 变化即视为新资源。 */
-    const r=await fetch(window.cdnUrl?window.cdnUrl(url):url,{cache:'default'});
-    if(!r.ok) throw new Error(r.status+' '+url);
-    const t=await r.text();
-    if(!t || /^\s*</.test(t)) throw new Error('bad payload '+url);
-    (new Function(t))();
+    if(cdn!==url){ await tryOne(cdn,8000); return; }
+  }catch(e){ /* fall through 到同源 */ }
+  try{
+    await tryOne(url,15000);
   }catch(e){
     if(window[globalName]) return;      // 已缓存过就当成功
     throw e;
@@ -1043,7 +1057,7 @@ async function fetchJS(url,globalName){
 /* 字典总是最先加载（10KB） */
 async function ensureDict(){
   if(DICT.p.length)return;
-  if(!window.QDICT){try{await loadScript('data/dict.js?v='+(window.__VDATA||'20261215f')+'');}catch(e){}}
+  if(!window.QDICT){try{await loadScript('data/dict.js?v='+(window.__VDATA||'20261215g')+'');}catch(e){}}
   if(window.QDICT){DICT=window.QDICT;}
   applyDict();
 }
@@ -1051,7 +1065,7 @@ async function ensureDict(){
 async function ensureCore(u){
   if(LAZY.core[u])return;
   if(LOADING.core[u])return LOADING.core[u];
-  LOADING.core[u]=fetchJS('data/c'+u+'.js?v='+(window.__VDATA||'20261215f')+'','QC_'+u).then(()=>{
+  LOADING.core[u]=fetchJS('data/c'+u+'.js?v='+(window.__VDATA||'20261215g')+'','QC_'+u).then(()=>{
     (window['QC_'+u]||[]).forEach(a=>{
       if(BY_ID[a[0]])return;
       const o={_lite:true};
@@ -1106,7 +1120,7 @@ function rebuildPapers(){
 async function ensureTopic(u){
   if(LAZY.topic[u])return;
   if(LOADING.topic[u])return LOADING.topic[u];
-  LOADING.topic[u]=loadScript('data/t'+u+'.js?v='+(window.__VDATA||'20261215f')+'').then(()=>{
+  LOADING.topic[u]=loadScript('data/t'+u+'.js?v='+(window.__VDATA||'20261215g')+'').then(()=>{
     (window['QT_'+u]||[]).forEach(([id,stem])=>{
       const q=BY_ID[id];
       if(q){q.stem=stem;q.stemBrief=stem;}
@@ -1129,7 +1143,7 @@ async function ensureDetail(ids){await Promise.all(needUnits(ids).map(u=>loadDet
 async function loadDetail(u){
   if(LAZY.detail[u])return;
   if(LOADING.detail[u])return LOADING.detail[u];
-  LOADING.detail[u]=fetchJS('data/d'+u+'.js?v='+(window.__VDATA||'20261215f')+'','QD_'+u).then(()=>{
+  LOADING.detail[u]=fetchJS('data/d'+u+'.js?v='+(window.__VDATA||'20261215g')+'','QD_'+u).then(()=>{
     hydrate(window['QD_'+u]);
     LAZY.detail[u]=true;delete LOADING.detail[u];
   }).catch(()=>{delete LOADING.detail[u];});
@@ -1141,7 +1155,7 @@ async function loadExplC(c){
   if(c==null||c<0)return;
   if(LAZY.expl[c])return;
   if(LOADING.expl[c])return LOADING.expl[c];
-  LOADING.expl[c]=fetchJS('data/x'+c+'.js?v='+(window.__VDATA||'20261215f')+'','QX_'+c).then(()=>{
+  LOADING.expl[c]=fetchJS('data/x'+c+'.js?v='+(window.__VDATA||'20261215g')+'','QX_'+c).then(()=>{
     (window['QX_'+c]||[]).forEach(ex=>{
       const q=BY_ID[ex.id];
       if(!q)return;
